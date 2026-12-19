@@ -137,6 +137,8 @@ select { padding-right: 27px; }
 .prompt { margin-bottom: 9px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .prompt summary, .dataset summary { cursor: pointer; color: var(--ink); font-weight: 660; }
 .prompt summary { font-size: 0.8rem; }
+.correct-answer { padding: 7px 9px; margin-bottom: 9px; border: 1px solid #c5e0cd; border-radius: 6px; background: #f0f8f2; color: #285438; font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.correct-answer code { font: 650 0.74rem var(--mono); }
 .ranked { font-size: 0.82rem; margin: 7px 0 7px 20px; padding: 0; }
 .ranked li { padding-left: 4px; margin: 0 0 6px; line-height: 1.45; }
 .ranked code { color: var(--selected); font: 650 0.75rem var(--mono); }

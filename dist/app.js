@@ -228,6 +228,14 @@ function transcript(mode, run, openPrompt) {
   }
   body.append(details);
 
+  const answer = catalog.selectionAnswers?.[current.id];
+  if (selected && answer) {
+    const box = element("div", undefined, "correct-answer");
+    box.append(element("strong", "Correct answer"), document.createTextNode(" "),
+      element("code", answer.ids[current.repeat - 1].join(", ")),
+      document.createTextNode(` · ${answer.reason}`));
+    body.append(box);
+  }
   if (reply.choices) {
     const choices = element("ol", undefined, "ranked");
     choices.setAttribute("aria-label", "Ranked candidate choices");

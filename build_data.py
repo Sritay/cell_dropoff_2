@@ -228,6 +228,13 @@ def export(destination):
     ]
     selected_requests = selection.schedule()
     selected_prompts = unique(selected_requests, lambda row: (row["case_id"], row["condition_id"], row["repeat_index"]))
+    selection_answers = {}
+    for case in sorted(cases):
+        reason = answer_key[case]["masked_reason"]
+        ids = [[label for label, wording in selected_prompts[case, "I0_A0", repeat]["choices"].items()
+                if wording == reason] for repeat in REPEATS]
+        require(all(ids), f"Missing reference candidate: {case}")
+        selection_answers[case] = {"reason": reason, "ids": ids}
     for context in baseline.read_jsonl(selection.RELEASE / "case_contexts.jsonl"):
         key = (context["case_id"], context["condition_id"])
         require(message_hash(prompts[key]["messages"]) == context["source_messages_sha256"],
@@ -279,6 +286,7 @@ def export(destination):
     require(totals == EXPECTED, f"Unexpected response counts: {totals}")
     write(destination / "catalog.json", {
         "version": 1, "papers": paper_count, "cases": catalog, "counts": totals,
+        "selectionAnswers": selection_answers,
         "models": [{"key": key, "name": name, "id": models[key]} for key, name in MODEL_NAMES.items()],
         "conditions": [{"key": key, "name": name, "description": description, "additional": key == "SMILES_A1"}
                        for key, (name, description) in CONDITIONS.items()],
@@ -288,6 +296,7 @@ def export(destination):
             "referenceFileSha256": references,
             "seventhPromptSha256": masked_manifest["release_sha256"]["prompts/requests.jsonl"],
             "selectionContextSha256": release_manifest["release_sha256"]["case_contexts.jsonl"],
+            "selectionAnswerKeySha256": release_manifest["release_sha256"]["private/answer_key.json"],
         },
     })
 
@@ -301,8 +310,12 @@ def verify_data(data):
     require([item["key"] for item in catalog["conditions"]] == list(CONDITIONS), "Catalog conditions differ")
     files = set((data / "cases").glob("*.json"))
     require(len(files) == 75 and len({item["id"] for item in catalog["cases"]}) == 75, "Case shard count differs")
+    answers = catalog["selectionAnswers"]
+    require(answers.keys() == {item["id"] for item in catalog["cases"]}, "Selection answer coverage differs")
     totals = {scope: Counter() for scope in EXPECTED}
     for item in catalog["cases"]:
+        answer = answers[item["id"]]
+        require(answer["reason"] and len(answer["ids"]) == len(REPEATS), f"Invalid reference answer: {item['id']}")
         path = data / "cases" / f"{item['id']}.json"
         require(path in files, f"Missing shard: {path}")
         payload = json.loads(checked(path, item["sha256"]))
@@ -316,6 +329,12 @@ def verify_data(data):
                 roles = [m["role"] for m in entry["messages"]]
                 require(roles == ["system", "user"] and message_hash(entry["messages"]) == entry["messagesSha256"],
                         f"Message integrity check failed: {entry['requestId']}")
+            for repeat, entry in zip(REPEATS, row["selected"]):
+                options = entry["messages"][1]["content"].split("\n\nCandidate reasons\n", 1)[1].split("\n\n", 1)[0]
+                choices = dict(line.split(" | ", 1) for line in options.splitlines())
+                require(list(choices) == [f"R{i:02}" for i in range(1, 76)], f"Invalid candidate list: {entry['requestId']}")
+                correct = [label for label, wording in choices.items() if wording == answer["reason"]]
+                require(correct and correct == answer["ids"][repeat - 1], f"Reference selection differs: {entry['requestId']}")
             scope = "additional" if condition == "SMILES_A1" else "original"
             for mode in MODES:
                 bucket = row["replies"][mode]

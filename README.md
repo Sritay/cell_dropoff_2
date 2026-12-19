@@ -8,7 +8,9 @@ A static explorer for 75 assay pairs from 37 source papers. It displays each rev
 | Additional SMILES and assay methods | 1,350 / 1,350 | 1,350 / 1,350 |
 | Total | 9,081 / 9,450 | 9,450 / 9,450 |
 
-The initial view shows both response types under I1_A1. The ablation control can restrict the explorer to the original six. Generated prompts are shared across a case's models and repetitions. Selection prompts preserve the candidate list and position IDs for each repetition. The browser also shows the candidate text for valid saved selections. Downloads contain one run's exact messages and saved response text in JSON.
+The initial view shows both response types under I1_A1. The ablation control can restrict the explorer to the original six. Generated prompts are shared across a case's models and repetitions. Selection prompts preserve the candidate list and position IDs for each repetition. The browser shows the candidate text for recovered selections. Downloads contain one run's exact messages and saved response text in JSON.
+
+The site shows semantic Hit@1/3/5 and individual rank judgments from the final generation and selection exports. Selection also shows exact-reference Hit@k, including recovered replies. Model and ablation rates use all scheduled responses. All 7,731 original generated and 9,450 selected replies are judged. The 1,350 generated SMILES_A1 replies have no judgment export. Run downloads include rank rationales and hit flags.
 
 ## Preview
 

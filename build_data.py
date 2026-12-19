@@ -13,6 +13,7 @@ SITE = Path(__file__).resolve().parent
 PROJECT = SITE.parent
 DIST = SITE / "dist"
 REPEATS = (1, 2, 3)
+HIT_K = (1, 3, 5)
 MODES = ("generated", "selected")
 MODEL_NAMES = {
     "flash": "Gemini 3.6 Flash",
@@ -67,6 +68,16 @@ def checked(path, expected):
     data = path.read_bytes()
     require(sha(data) == expected, f"Source hash changed: {path}")
     return data
+
+
+def checked_lines(path, expected):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for line in source:
+            digest.update(line)
+            if line.strip():
+                yield json.loads(line)
+    require(digest.hexdigest() == expected, f"Source hash changed: {path}")
 
 
 def unique(rows, key):
@@ -196,6 +207,145 @@ def new_replies(folder, requests, models, selected):
     return replies
 
 
+def generation_judgments(answers, replies, part1):
+    folder = part1 / "judging/gemini_completion_v1"
+    manifest = read(folder / "release_manifest.json")["release_files_sha256"]
+    path = folder / "exports/combined_per_hypothesis.jsonl"
+    rank_hash = next(value for name, value in manifest.items() if Path(name).name == path.name)
+    by_slot = {}
+    for slot, row in answers.items():
+        key = (row["case_id"], row["condition_id"], row["model"], row["repeat"])
+        require(row["review_status"] == ("reviewed_case_complete" if row["returned"] else "missing"),
+                f"Generation judgment incomplete: {slot}")
+        judgment = {"status": "judged" if row["returned"] else "missing", "ranks": []}
+        if row["returned"]:
+            require(not row["semantic_unresolved"], f"Unresolved generation judgment: {slot}")
+            judgment["semantic"] = [row[f"specific_hit_at_{k}"] for k in HIT_K]
+        replies[key]["judgment"] = judgment
+        by_slot[slot] = judgment
+    rank_count = 0
+    for row in checked_lines(path, rank_hash):
+        slot = row["slot_key"]
+        require(row["source_text_sha256"] == answers[slot]["source_text_sha256"]
+                and row["decision"] in ("specific", "related", "no_match"), f"Generation rank mismatch: {slot}")
+        hypothesis = row["original_hypothesis"]
+        require(row["original_rank"] == hypothesis["rank"], f"Generation rank changed: {slot}")
+        by_slot[slot]["ranks"].append({"rank": row["original_rank"], "text": hypothesis["mechanism"],
+                                       "decision": row["decision"], "rationale": row["rationale"]})
+        rank_count += 1
+    require(rank_count == 38129, "Unexpected generation rank count")
+    for slot, judgment in by_slot.items():
+        ranks = judgment["ranks"]
+        require(bool(ranks) == answers[slot]["returned"], f"Generation rank coverage differs: {slot}")
+        ranks.sort(key=lambda row: row["rank"])
+    for key, reply in replies.items():
+        if key[1] == "SMILES_A1":
+            reply["judgment"] = {"status": "unjudged", "ranks": []}
+    return {"generationRanksSha256": rank_hash,
+            "generationAnswersSha256": next(value for name, value in manifest.items()
+                                             if Path(name).name == "combined_per_answer.jsonl")}
+
+
+def selection_judgments(replies, prompts, folder):
+    audit = read(folder / "export_validation.json")
+    require(audit["status"] == "passed" and audit["slots"] == 9450 and audit["ranks"] == 47250,
+            "Selection judging audit is incomplete")
+    hashes = audit["sha256"]
+    def key_for(row):
+        return (row["case_id"], row["condition_id"], row["model"], row["repeat_index"])
+
+    expected = {}
+    for row in checked_lines(folder / "per_answer.jsonl", hashes["per_answer.jsonl"]):
+        key = key_for(row)
+        reply = replies[key]
+        prompt = prompts[key[0], key[1], key[3]]
+        require(key not in expected and row["request_id"] == prompt["request_id"]
+                and row["messages_sha256"] == message_hash(prompt["messages"])
+                and row["returned_text_content_sha256"] == sha(reply["text"].encode())
+                and row["strict_status"] == reply["status"] and row["recoverable"] and not row["uncertain"],
+                f"Selection answer mismatch: {key}")
+        expected[key] = (row["returned_text_content_sha256"], row["selected_ids"], row["selected_texts"])
+        reply["judgment"] = {"status": "judged", "ranks": [],
+                             **{metric: [row[f"{metric}_hit_at_{k}"] for k in HIT_K]
+                                for metric in ("semantic", "exact")}}
+    require(expected.keys() == replies.keys(), "Selection judgment coverage differs")
+
+    rank_count = 0
+    for row in checked_lines(folder / "per_rank.jsonl", hashes["per_rank.jsonl"]):
+        key = key_for(row)
+        digest, ids, texts = expected[key]
+        rank = row["original_rank"]
+        require(row["returned_text_content_sha256"] == digest and 1 <= rank <= 5
+                and row["selected_id"] == ids[rank - 1] and row["selected_text"] == texts[rank - 1]
+                and row["decision"] in ("specific", "related", "no_match"), f"Selection rank mismatch: {key}")
+        replies[key]["judgment"]["ranks"].append({
+            "rank": rank, "id": row["selected_id"], "text": row["selected_text"],
+            "decision": row["decision"], "rationale": row["rationale"],
+            "exact": row["exact_reference_match"], "duplicate": row["duplicate_wording"],
+        })
+        rank_count += 1
+    require(rank_count == 47250, "Unexpected selection rank count")
+    for reply in replies.values():
+        ranks = reply["judgment"]["ranks"]
+        ranks.sort(key=lambda row: row["rank"])
+        require([row["rank"] for row in ranks] == list(range(1, 6)), "Selection rank coverage differs")
+        if "choices" in reply:
+            require(reply["choices"] == [[row["id"], row["text"]] for row in ranks], "Strict selection differs")
+    return hashes
+
+
+def empty_scores():
+    return {mode: {model: {condition: {"scheduled": 0, "judged": 0, "missing": 0, "unjudged": 0,
+                                       "semantic": [0, 0, 0], **({"exact": [0, 0, 0]} if mode == "selected" else {})}
+                           for condition in CONDITIONS} for model in MODEL_NAMES} for mode in MODES}
+
+
+def tally_score(score, judgment):
+    score["scheduled"] += 1
+    score[judgment["status"]] += 1
+    if judgment["status"] == "judged":
+        for metric in ("semantic", "exact"):
+            if metric in score:
+                score[metric] = [count + int(hit) for count, hit in zip(score[metric], judgment[metric])]
+
+
+def check_selection_scores(scores, folder, expected_hash):
+    for row in checked_lines(folder / "scores_by_model_condition.jsonl", expected_hash):
+        model, condition = row["model"], row["condition_id"]
+        groups = list(scores["selected"][model].values()) if condition == "ALL" else [scores["selected"][model][condition]]
+        require(sum(group["scheduled"] for group in groups) == row["scheduled"], "Selection score denominator differs")
+        for metric in ("semantic", "exact"):
+            for index, k in enumerate(HIT_K):
+                count = sum(group[metric][index] for group in groups)
+                require(count == row[f"{metric}_hit_at_{k}_count"]
+                        and count / row["scheduled"] == row[f"{metric}_hit_at_{k}_all_scheduled"],
+                        f"Selection aggregate differs: {model}/{condition}/{metric}@{k}")
+
+
+def verify_reply_judgment(reply, mode, condition, options, reference):
+    judgment = reply["judgment"]
+    expected_status = ("missing" if not (reply["text"] and reply["text"].strip()) else
+                       "unjudged" if mode == "generated" and condition == "SMILES_A1" else "judged")
+    require(judgment["status"] == expected_status, "Judgment coverage differs from benchmark")
+    ranks = judgment["ranks"]
+    if expected_status != "judged":
+        require(not ranks and "semantic" not in judgment, "Unexpected score for unjudged or missing answer")
+        return
+    require(ranks and all(row["decision"] in ("specific", "related", "no_match") for row in ranks),
+            "Invalid rank judgment")
+    expected = [any(row["decision"] == "specific" and row["rank"] <= k for row in ranks) for k in HIT_K]
+    require(judgment["semantic"] == expected, "Semantic Hit@k differs from rank judgments")
+    if mode == "selected":
+        require([row["rank"] for row in ranks] == list(range(1, 6)), "Recovered ranks differ")
+        seen = set()
+        for row in ranks:
+            require(row["text"] == options[row["id"]] and row["exact"] == (row["text"] == reference)
+                    and row["duplicate"] == (row["text"] in seen), "Selection rank or reference differs")
+            seen.add(row["text"])
+        require(judgment["exact"] == [any(row["exact"] and row["rank"] <= k for row in ranks) for k in HIT_K],
+                "Exact-reference Hit@k differs from recovered choices")
+
+
 def export(destination):
     selection_dir = PROJECT / "benchmark_combined/reason_selection_v1"
     sys.path.insert(0, str(selection_dir))
@@ -245,6 +395,14 @@ def export(destination):
     selected = new_replies(selection_dir, selected_requests, models, selected=True)
     keys = {(case, condition, model, repeat) for case, condition in prompts for model in models for repeat in REPEATS}
     require(generated.keys() == selected.keys() == keys, "Response matrix differs")
+    provenance = generation_judgments(answers, generated, baseline.PART1)
+    judging_folder = selection_dir / "judging/codex_v1"
+    judgment_hashes = selection_judgments(selected, selected_prompts, judging_folder)
+    scores = empty_scores()
+    for mode, replies in (("generated", generated), ("selected", selected)):
+        for (_, condition, model, _), reply in replies.items():
+            tally_score(scores[mode][model][condition], reply["judgment"])
+    check_selection_scores(scores, judging_folder, judgment_hashes["scores_by_model_condition.jsonl"])
 
     (destination / "cases").mkdir()
     catalog = []
@@ -287,6 +445,7 @@ def export(destination):
     write(destination / "catalog.json", {
         "version": 1, "papers": paper_count, "cases": catalog, "counts": totals,
         "selectionAnswers": selection_answers,
+        "judgmentScores": scores,
         "models": [{"key": key, "name": name, "id": models[key]} for key, name in MODEL_NAMES.items()],
         "conditions": [{"key": key, "name": name, "description": description, "additional": key == "SMILES_A1"}
                        for key, (name, description) in CONDITIONS.items()],
@@ -297,6 +456,9 @@ def export(destination):
             "seventhPromptSha256": masked_manifest["release_sha256"]["prompts/requests.jsonl"],
             "selectionContextSha256": release_manifest["release_sha256"]["case_contexts.jsonl"],
             "selectionAnswerKeySha256": release_manifest["release_sha256"]["private/answer_key.json"],
+            **provenance,
+            "selectionJudgmentSha256": {name: judgment_hashes[name] for name in
+                                        ("per_answer.jsonl", "per_rank.jsonl", "scores_by_model_condition.jsonl")},
         },
     })
 
@@ -313,6 +475,7 @@ def verify_data(data):
     answers = catalog["selectionAnswers"]
     require(answers.keys() == {item["id"] for item in catalog["cases"]}, "Selection answer coverage differs")
     totals = {scope: Counter() for scope in EXPECTED}
+    scores = empty_scores()
     for item in catalog["cases"]:
         answer = answers[item["id"]]
         require(answer["reason"] and len(answer["ids"]) == len(REPEATS), f"Invalid reference answer: {item['id']}")
@@ -329,23 +492,32 @@ def verify_data(data):
                 roles = [m["role"] for m in entry["messages"]]
                 require(roles == ["system", "user"] and message_hash(entry["messages"]) == entry["messagesSha256"],
                         f"Message integrity check failed: {entry['requestId']}")
+            candidate_lists = []
             for repeat, entry in zip(REPEATS, row["selected"]):
                 options = entry["messages"][1]["content"].split("\n\nCandidate reasons\n", 1)[1].split("\n\n", 1)[0]
                 choices = dict(line.split(" | ", 1) for line in options.splitlines())
                 require(list(choices) == [f"R{i:02}" for i in range(1, 76)], f"Invalid candidate list: {entry['requestId']}")
                 correct = [label for label, wording in choices.items() if wording == answer["reason"]]
                 require(correct and correct == answer["ids"][repeat - 1], f"Reference selection differs: {entry['requestId']}")
+                candidate_lists.append(choices)
             scope = "additional" if condition == "SMILES_A1" else "original"
             for mode in MODES:
                 bucket = row["replies"][mode]
                 require(bucket.keys() == MODEL_NAMES.keys(), f"Reply model roster differs: {path}")
-                for runs in bucket.values():
+                for model, runs in bucket.items():
                     require(len(runs) == len(REPEATS), f"Reply repeat count differs: {path}")
                     counts[scope][mode] += sum(bool(reply["text"] and reply["text"].strip()) for reply in runs)
+                    for repeat, reply in enumerate(runs, 1):
+                        verify_reply_judgment(reply, mode, condition, candidate_lists[repeat - 1], answer["reason"])
+                        tally_score(scores[mode][model][condition], reply["judgment"])
         require(counts == item["counts"], f"Case response counts differ: {path}")
         for scope, modes in counts.items():
             totals[scope].update(modes)
     require(totals == catalog["counts"] == EXPECTED, f"Site response totals differ: {totals}")
+    require(scores == catalog["judgmentScores"], "Aggregate correctness differs from response judgments")
+    require(sum(row["judged"] for model in scores["generated"].values() for row in model.values()) == 7731
+            and sum(row["judged"] for model in scores["selected"].values() for row in model.values()) == 9450,
+            "Judged response counts differ")
     return totals
 
 

@@ -198,6 +198,7 @@ function downloadButton(id, mode, prompt, reply) {
       case_id: id, ablation: current.condition, mode, repetition: current.repeat,
       model: model.id, request_id: prompt.requestId, messages_sha256: prompt.messagesSha256,
       messages: prompt.messages, response_text: reply.text, runner_status: reply.status,
+      judgment: reply.judgment,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" });
     const anchor = element("a");
@@ -208,6 +209,68 @@ function downloadButton(id, mode, prompt, reply) {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
   return button;
+}
+
+function hitTable(scores, scheduled) {
+  const table = element("table", undefined, "hit-table");
+  table.setAttribute("aria-label", scheduled ? "Model and ablation hit rates" : "Response correctness");
+  const header = table.createTHead().insertRow();
+  for (const label of ["Correctness", "Hit@1", "Hit@3", "Hit@5"]) {
+    const cell = element("th", label);
+    cell.scope = "col";
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const [key, label] of [["semantic", "Semantic"], ["exact", "Exact reference"]]) {
+    if (!scores[key]) continue;
+    const row = body.insertRow();
+    const name = element("th", label);
+    name.scope = "row";
+    row.append(name);
+    for (const value of scores[key]) {
+      const cell = row.insertCell();
+      if (scheduled) {
+        cell.textContent = `${(100 * value / scheduled).toFixed(1)}%`;
+        cell.title = `${value} of ${scheduled} scheduled responses`;
+      } else {
+        cell.textContent = value ? "Hit" : "Miss";
+        cell.className = value ? "hit" : "miss";
+      }
+    }
+  }
+  return table;
+}
+
+function correctness(mode, judgment) {
+  const box = element("div", undefined, "judgment");
+  if (judgment.status === "judged") box.append(hitTable(judgment));
+  else box.append(element("p", judgment.status === "missing" ? "Missing reply · unscored" : "Unjudged", "reply-note"));
+  const score = catalog.judgmentScores?.[mode]?.[current.model]?.[current.condition];
+  if (score?.judged) {
+    const summary = element("details", undefined, "model-scores");
+    const label = `${score.scheduled} scheduled${score.judged === score.scheduled ? "" : `, ${score.judged} judged`}`;
+    summary.append(element("summary", `Model × ablation (${label})`), hitTable(score, score.scheduled));
+    box.append(summary);
+  }
+  return box;
+}
+
+function judgedRanks(ranks, selected) {
+  const list = element("ol", undefined, "ranked");
+  list.setAttribute("aria-label", "Ranked reasons and semantic judgments");
+  const labels = { specific: "Specific match", related: "Related", no_match: "No match" };
+  for (const rank of ranks) {
+    const item = element("li");
+    item.value = rank.rank;
+    if (selected) item.append(element("code", rank.id), document.createTextNode(" "));
+    item.append(document.createTextNode(rank.text + " "));
+    const label = element("span", labels[rank.decision], `rank-label ${rank.decision}`);
+    label.title = rank.rationale;
+    item.append(label);
+    if (rank.duplicate) item.append(element("span", "Repeated wording", "duplicate-label"));
+    list.append(item);
+  }
+  return list;
 }
 
 function transcript(mode, run, openPrompt) {
@@ -231,12 +294,20 @@ function transcript(mode, run, openPrompt) {
   const answer = catalog.selectionAnswers?.[current.id];
   if (selected && answer) {
     const box = element("div", undefined, "correct-answer");
-    box.append(element("strong", "Correct answer"), document.createTextNode(" "),
+    box.append(element("strong", "Exact-reference answer"), document.createTextNode(" "),
       element("code", answer.ids[current.repeat - 1].join(", ")),
       document.createTextNode(` · ${answer.reason}`));
     body.append(box);
   }
-  if (reply.choices) {
+  const judgment = reply.judgment;
+  if (judgment) body.append(correctness(mode, judgment));
+  if (judgment?.status === "judged" && selected) {
+    body.append(judgedRanks(judgment.ranks, true));
+  } else if (judgment?.status === "judged") {
+    const ranked = element("details", undefined, "rank-judgments");
+    ranked.append(element("summary", "Rank judgments"), judgedRanks(judgment.ranks, false));
+    body.append(ranked);
+  } else if (reply.choices) {
     const choices = element("ol", undefined, "ranked");
     choices.setAttribute("aria-label", "Ranked candidate choices");
     for (const [id, wording] of reply.choices) {
@@ -253,7 +324,8 @@ function transcript(mode, run, openPrompt) {
   }
   if (reply.text !== null) body.append(textPanel(reply.text, "Verbatim reply", `Copy ${mode} reply`));
   if (reply.text !== null && reply.status !== "valid") {
-    body.append(element("p", `Runner status: ${reply.status.replaceAll("_", " ")}`, "reply-note"));
+    const status = reply.status.replaceAll("_", " ");
+    body.append(element("p", `Runner status: ${status}${judgment?.status === "judged" ? " · judged" : ""}`, "reply-note"));
   }
   body.append(downloadButton(current.id, mode, prompt, reply));
   article.append(top, body);
@@ -262,7 +334,7 @@ function transcript(mode, run, openPrompt) {
 
 function renderRun() {
   const contents = loadedCase.conditions[current.condition];
-  const keepOpen = new Set([...$("transcripts").querySelectorAll(".transcript:has(details[open])")]
+  const keepOpen = new Set([...$("transcripts").querySelectorAll(".transcript:has(.prompt[open])")]
     .map((node) => node.dataset.mode));
   const requested = current.mode === "compare" ? ["generated", "selected"] : [current.mode];
   const model = catalog.models.find((row) => row.key === current.model);

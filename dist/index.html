@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Assay-to-cell potency benchmark prompts, responses and reference reasons.">
+  <meta name="color-scheme" content="light">
+  <title>Assay-to-cell potency benchmark</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#explorer" data-jump>Skip to cases</a>
+  <header class="top">
+    <div class="frame top-inner">
+      <h1>Assay-to-cell potency benchmark</h1>
+      <nav aria-label="Page">
+        <a href="#explorer" data-jump>Cases</a>
+        <a href="#study" data-jump>Coverage</a>
+      </nav>
+    </div>
+    <dl class="frame metrics" aria-label="Dataset coverage">
+      <div><dt>assay pairs</dt><dd id="metric-cases">75</dd></div>
+      <div><dt>papers</dt><dd id="metric-papers">37</dd></div>
+      <div><dt>models</dt><dd id="metric-models">6</dd></div>
+      <div><dt>saved replies</dt><dd id="metric-replies">18,531</dd></div>
+    </dl>
+  </header>
+
+  <main class="frame">
+    <section id="explorer" class="workspace" aria-label="Case explorer" tabindex="-1">
+      <aside class="catalog" aria-labelledby="cases-heading">
+        <div class="catalog-head">
+          <div class="catalog-title">
+            <h2 id="cases-heading">Cases</h2>
+            <span id="case-count" class="case-count" aria-live="polite"></span>
+          </div>
+          <label class="sr-only" for="search">Search cases by paper, DOI, target, reason, or ID</label>
+          <div class="search-field">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input type="search" id="search" placeholder="Search papers, targets, DOI…" autocomplete="off">
+          </div>
+          <label class="sr-only" for="part">Filter by benchmark part</label>
+          <select id="part">
+            <option value="all">Both benchmark parts</option>
+            <option value="Part 1">Part 1</option>
+            <option value="Part 2">Part 2</option>
+          </select>
+        </div>
+        <ul id="cases" class="cases"></ul>
+      </aside>
+
+      <section id="detail" class="detail" aria-label="Case details" tabindex="-1">
+        <div id="case-error" class="initial-message" role="status">Loading…</div>
+        <div id="case-content" hidden>
+          <header class="case-header">
+            <div class="case-meta"><span id="case-id" class="case-code"></span><span id="case-part"></span><span id="case-target"></span></div>
+            <h2 id="paper-title"></h2>
+            <a id="doi" class="doi" target="_blank" rel="noopener noreferrer"></a>
+          </header>
+
+          <section class="reference" aria-labelledby="reference-heading">
+            <h3 id="reference-heading">Reference reason</h3>
+            <p id="reference"></p>
+          </section>
+
+          <section class="runs" aria-labelledby="runs-heading">
+            <div class="run-heading">
+              <h3 id="runs-heading">Ablations</h3>
+              <label class="scope"><span class="sr-only">Ablation set</span>
+                <select id="scope">
+                  <option value="all">All 7</option>
+                  <option value="original">Original 6</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="conditions" class="conditions" role="group" aria-label="Ablation"></div>
+
+            <div class="controls">
+              <label for="model">Model
+                <select id="model"></select>
+              </label>
+              <div>
+                <span class="control-label" id="repeat-label">Repeat</span>
+                <div id="repeats" class="segmented" role="group" aria-labelledby="repeat-label"></div>
+              </div>
+              <div>
+                <span class="control-label" id="mode-label">View</span>
+                <div id="modes" class="segmented" role="group" aria-labelledby="mode-label"></div>
+              </div>
+            </div>
+
+            <div id="run-summary" class="run-summary" aria-live="polite"></div>
+            <div id="transcripts" class="transcripts"></div>
+            <p id="action-status" class="sr-only" role="status"></p>
+          </section>
+        </div>
+      </section>
+    </section>
+
+    <details id="study" class="dataset" tabindex="-1">
+      <summary>Coverage</summary>
+      <div class="dataset-body">
+        <p>56 Part 1 pairs · 19 Part 2 pairs · 3 repetitions per model and ablation</p>
+        <p>Selection from 75 masked candidate entries, shuffled per case and repeat.</p>
+        <div id="coverage"></div>
+      </div>
+    </details>
+  </main>
+
+  <noscript>JavaScript required.</noscript>
+</body>
+</html>

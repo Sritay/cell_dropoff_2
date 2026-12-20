@@ -279,14 +279,6 @@ function transcript(mode, run, openPrompt) {
   }
   body.append(details);
 
-  const answer = catalog.selectionAnswers?.[current.id];
-  if (selected && answer) {
-    const box = element("div", undefined, "correct-answer");
-    box.append(element("strong", "Exact-reference answer"), document.createTextNode(" "),
-      element("code", answer.ids[current.repeat - 1].join(", ")),
-      document.createTextNode(` · ${answer.reason}`));
-    body.append(box);
-  }
   const judgment = reply.judgment;
   if (judgment?.status !== "judged" && reply.choices) {
     const choices = element("ol", undefined, "ranked");
@@ -305,6 +297,14 @@ function transcript(mode, run, openPrompt) {
   }
   if (reply.text !== null) body.append(textPanel(reply.text, "Verbatim reply", `Copy ${mode} reply`));
   if (judgment) body.append(correctness(judgment));
+  const answer = catalog.selectionAnswers?.[current.id];
+  if (selected && answer) {
+    const box = element("div", undefined, "correct-answer");
+    box.append(element("strong", "Exact-reference answer"), document.createTextNode(" "),
+      element("code", answer.ids[current.repeat - 1].join(", ")),
+      document.createTextNode(` · ${answer.reason}`));
+    body.append(box);
+  }
   if (judgment?.status === "judged" && selected) {
     body.append(judgedRanks(judgment.ranks, true));
   } else if (judgment?.status === "judged") {

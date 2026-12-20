@@ -137,7 +137,7 @@ select { padding-right: 27px; }
 .prompt { margin-bottom: 9px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .prompt summary, .dataset summary { cursor: pointer; color: var(--ink); font-weight: 660; }
 .prompt summary { font-size: 0.8rem; }
-.correct-answer { padding: 7px 9px; margin-bottom: 9px; border: 1px solid #c5e0cd; border-radius: 6px; background: #f0f8f2; color: #285438; font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.correct-answer { padding: 7px 9px; margin: 9px 0; border: 1px solid #c5e0cd; border-radius: 6px; background: #f0f8f2; color: #285438; font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .correct-answer code { font: 650 0.74rem var(--mono); }
 .judgment { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 9px 0; }
 .hit-table { border-collapse: collapse; width: 100%; font-size: 0.75rem; font-variant-numeric: tabular-nums; }

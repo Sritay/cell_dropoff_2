@@ -139,16 +139,15 @@ select { padding-right: 27px; }
 .prompt summary { font-size: 0.8rem; }
 .correct-answer { padding: 7px 9px; margin-bottom: 9px; border: 1px solid #c5e0cd; border-radius: 6px; background: #f0f8f2; color: #285438; font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .correct-answer code { font: 650 0.74rem var(--mono); }
-.judgment { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 9px; }
+.judgment { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 9px 0; }
 .hit-table { border-collapse: collapse; width: 100%; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .hit-table th, .hit-table td { padding: 4px 3px; text-align: center; }
 .hit-table thead th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
 .hit-table th:first-child { text-align: left; }
 .hit-table .hit { color: #246638; font-weight: 700; }
 .hit-table .miss { color: #a23b37; font-weight: 650; }
-.model-scores, .rank-judgments { margin-top: 7px; font-size: 0.75rem; }
-.model-scores summary, .rank-judgments summary { cursor: pointer; color: var(--muted); font-weight: 600; }
-.model-scores table { margin-top: 4px; }
+.rank-judgments { margin: 7px 0 8px; font-size: 0.75rem; }
+.rank-judgments summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .rank-label, .duplicate-label { display: inline; font-size: 0.72rem; font-weight: 650; margin-left: 3px; }
 .rank-label.specific { color: #246638; }
 .rank-label.related { color: #816021; }

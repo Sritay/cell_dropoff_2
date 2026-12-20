@@ -211,9 +211,9 @@ function downloadButton(id, mode, prompt, reply) {
   return button;
 }
 
-function hitTable(scores, scheduled) {
+function hitTable(scores) {
   const table = element("table", undefined, "hit-table");
-  table.setAttribute("aria-label", scheduled ? "Model and ablation hit rates" : "Response correctness");
+  table.setAttribute("aria-label", "Response correctness");
   const header = table.createTHead().insertRow();
   for (const label of ["Correctness", "Hit@1", "Hit@3", "Hit@5"]) {
     const cell = element("th", label);
@@ -229,29 +229,17 @@ function hitTable(scores, scheduled) {
     row.append(name);
     for (const value of scores[key]) {
       const cell = row.insertCell();
-      if (scheduled) {
-        cell.textContent = `${(100 * value / scheduled).toFixed(1)}%`;
-        cell.title = `${value} of ${scheduled} scheduled responses`;
-      } else {
-        cell.textContent = value ? "Hit" : "Miss";
-        cell.className = value ? "hit" : "miss";
-      }
+      cell.textContent = value ? "Hit" : "Miss";
+      cell.className = value ? "hit" : "miss";
     }
   }
   return table;
 }
 
-function correctness(mode, judgment) {
+function correctness(judgment) {
   const box = element("div", undefined, "judgment");
   if (judgment.status === "judged") box.append(hitTable(judgment));
   else box.append(element("p", judgment.status === "missing" ? "Missing reply · unscored" : "Unjudged", "reply-note"));
-  const score = catalog.judgmentScores?.[mode]?.[current.model]?.[current.condition];
-  if (score?.judged) {
-    const summary = element("details", undefined, "model-scores");
-    const label = `${score.scheduled} scheduled${score.judged === score.scheduled ? "" : `, ${score.judged} judged`}`;
-    summary.append(element("summary", `Model × ablation (${label})`), hitTable(score, score.scheduled));
-    box.append(summary);
-  }
   return box;
 }
 
@@ -300,14 +288,7 @@ function transcript(mode, run, openPrompt) {
     body.append(box);
   }
   const judgment = reply.judgment;
-  if (judgment) body.append(correctness(mode, judgment));
-  if (judgment?.status === "judged" && selected) {
-    body.append(judgedRanks(judgment.ranks, true));
-  } else if (judgment?.status === "judged") {
-    const ranked = element("details", undefined, "rank-judgments");
-    ranked.append(element("summary", "Rank judgments"), judgedRanks(judgment.ranks, false));
-    body.append(ranked);
-  } else if (reply.choices) {
+  if (judgment?.status !== "judged" && reply.choices) {
     const choices = element("ol", undefined, "ranked");
     choices.setAttribute("aria-label", "Ranked candidate choices");
     for (const [id, wording] of reply.choices) {
@@ -323,6 +304,14 @@ function transcript(mode, run, openPrompt) {
     body.append(element("p", note, "missing"));
   }
   if (reply.text !== null) body.append(textPanel(reply.text, "Verbatim reply", `Copy ${mode} reply`));
+  if (judgment) body.append(correctness(judgment));
+  if (judgment?.status === "judged" && selected) {
+    body.append(judgedRanks(judgment.ranks, true));
+  } else if (judgment?.status === "judged") {
+    const ranked = element("details", undefined, "rank-judgments");
+    ranked.append(element("summary", "Rank judgments"), judgedRanks(judgment.ranks, false));
+    body.append(ranked);
+  }
   if (reply.text !== null && reply.status !== "valid") {
     const status = reply.status.replaceAll("_", " ");
     body.append(element("p", `Runner status: ${status}${judgment?.status === "judged" ? " · judged" : ""}`, "reply-note"));
